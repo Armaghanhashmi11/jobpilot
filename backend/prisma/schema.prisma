@@ -1,0 +1,295 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum Plan {
+  free
+  pro
+  agency
+}
+
+enum WorkType {
+  remote
+  hybrid
+  onsite
+  any
+}
+
+enum ExperienceLevel {
+  junior
+  mid
+  senior
+  lead
+}
+
+enum JobType {
+  full_time
+  part_time
+  contract
+  freelance
+}
+
+enum ApplicationStatus {
+  pending
+  scoring
+  tailoring
+  applying
+  applied
+  failed
+  interview
+}
+
+enum ScrapeStatus {
+  pending
+  running
+  completed
+  failed
+}
+
+// ─── User ─────────────────────────────────────────────────────────────────────
+
+model User {
+  id            String   @id @default(cuid())
+  email         String   @unique
+  password      String?
+  name          String?
+  avatar        String?
+  plan          Plan     @default(free)
+  emailVerified DateTime?
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  accounts      Account[]
+  sessions      Session[]
+  profile       CandidateProfile?
+  resumes       Resume[]
+  applications  JobApplication[]
+  autoApplySettings AutoApplySettings?
+  scrapeJobs    ScrapeJob[]
+  userSessions  UserSession[]
+
+  @@index([email])
+}
+
+// ─── NextAuth ─────────────────────────────────────────────────────────────────
+
+model Account {
+  id                String  @id @default(cuid())
+  userId            String
+  type              String
+  provider          String
+  providerAccountId String
+  refresh_token     String? @db.Text
+  access_token      String? @db.Text
+  expires_at        Int?
+  token_type        String?
+  scope             String?
+  id_token          String? @db.Text
+  session_state     String?
+  user              User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([provider, providerAccountId])
+  @@index([userId])
+}
+
+model Session {
+  id           String   @id @default(cuid())
+  sessionToken String   @unique
+  userId       String
+  expires      DateTime
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}
+
+model VerificationToken {
+  identifier String
+  token      String   @unique
+  expires    DateTime
+
+  @@unique([identifier, token])
+}
+
+// ─── Candidate Profile ────────────────────────────────────────────────────────
+
+model CandidateProfile {
+  id               String           @id @default(cuid())
+  userId           String           @unique
+  fullName         String
+  phone            String?
+  location         String?
+  targetRoles      String[]
+  targetLocations  String[]
+  workType         WorkType         @default(any)
+  experienceLevel  ExperienceLevel  @default(mid)
+  salaryMin        Int?
+  salaryMax        Int?
+  salaryCurrency   String           @default("EUR")
+  linkedinUrl      String?
+  githubUrl        String?
+  portfolioUrl     String?
+  summary          String?          @db.Text
+  skills           String[]
+  languages        String[]
+
+  // ── Application Q&A answers (used by AutoApply bot for Auswahlfragen) ────
+  nationality         String   @default("Pakistani")
+  euWorkPermit        String   @default("Nein")
+  availableFrom       DateTime?
+  hoursPerWeekMin     Int      @default(40)
+  hoursPerWeekMax     Int      @default(40)
+  officeCommute       String   @default("Umzug ist eine Option")
+  salaryNegotiable    Boolean  @default(false)
+  germanLevel         String   @default("Gute Kenntnisse (B1, B2)")
+  skillLevels         Json?    // [{ skill: string, level: string }]
+  remoteAnswer        String   @default("")
+  willingToRelocate   Boolean  @default(true)
+
+  createdAt        DateTime         @default(now())
+  updatedAt        DateTime         @updatedAt
+
+  user             User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}
+
+// ─── Resume ───────────────────────────────────────────────────────────────────
+
+model Resume {
+  id           String   @id @default(cuid())
+  userId       String
+  fileName     String
+  filePath     String
+  fileSize     Int
+  isDefault    Boolean  @default(false)
+  parsedData   Json?
+  createdAt    DateTime @default(now())
+
+  user         User              @relation(fields: [userId], references: [id], onDelete: Cascade)
+  applications JobApplication[]
+
+  @@index([userId])
+}
+
+// ─── Job Listing ──────────────────────────────────────────────────────────────
+
+model JobListing {
+  id          String    @id @default(cuid())
+  title       String
+  company     String
+  location    String
+  salary      String?
+  jobType     JobType?
+  workType    WorkType?
+  platform    String
+  sourceUrl   String    @unique
+  description String    @db.Text
+  postedAt    DateTime?
+  scrapedAt   DateTime  @default(now())
+  isActive       Boolean   @default(true)
+  relevanceScore Int?
+  isEasyApply    Boolean   @default(false)
+
+  applications JobApplication[]
+
+  @@index([platform])
+  @@index([isActive])
+  @@index([scrapedAt])
+}
+
+// ─── Job Application ──────────────────────────────────────────────────────────
+
+model JobApplication {
+  id               String            @id @default(cuid())
+  userId           String
+  jobListingId     String
+  resumeId         String?
+  status           ApplicationStatus @default(pending)
+  relevanceScore   Int?
+  tailoredCvPath   String?
+  coverLetterPath  String?
+  appliedAt        DateTime?
+  createdAt        DateTime          @default(now())
+  updatedAt        DateTime          @updatedAt
+  errorMessage     String?
+  notes            String?           @db.Text
+
+  user             User              @relation(fields: [userId], references: [id], onDelete: Cascade)
+  jobListing       JobListing        @relation(fields: [jobListingId], references: [id])
+  resume           Resume?           @relation(fields: [resumeId], references: [id])
+
+  @@index([userId])
+  @@index([status])
+  @@index([jobListingId])
+}
+
+// ─── Auto-Apply Settings ──────────────────────────────────────────────────────
+
+model AutoApplySettings {
+  id               String   @id @default(cuid())
+  userId           String   @unique
+  isEnabled        Boolean  @default(false)
+  minRelevanceScore Int     @default(70)
+  dailyLimit       Int      @default(10)
+  platforms        String[]
+  excludeCompanies String[]
+  includeKeywords  String[]
+  excludeKeywords  String[]
+
+  user             User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}
+
+// ─── User Session (per-platform browser cookies) ─────────────────────────────
+
+model UserSession {
+  id        String   @id @default(cuid())
+  userId    String
+  platform  String   // 'stepstone' | 'linkedin' | 'indeed'
+  cookies   Json     // Playwright cookie objects array
+  lastLogin DateTime @default(now())
+  isValid   Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, platform])
+  @@index([userId])
+}
+
+// ─── Scrape State (singleton — tracks full vs daily scrape history) ───────────
+
+model ScrapeState {
+  id              String    @id @default("singleton")
+  lastFullScrape  DateTime? // last time we ran age_7 (bootstrap)
+  lastDailyScrape DateTime? // last time we ran age_1
+  updatedAt       DateTime  @updatedAt
+}
+
+// ─── Scrape Job Log ───────────────────────────────────────────────────────────
+
+model ScrapeJob {
+  id           String       @id @default(cuid())
+  userId       String?
+  platform     String
+  searchQuery  String
+  location     String
+  status       ScrapeStatus @default(pending)
+  totalFound   Int          @default(0)
+  newFound     Int          @default(0)
+  startedAt    DateTime     @default(now())
+  completedAt  DateTime?
+  error        String?
+
+  user         User?        @relation(fields: [userId], references: [id])
+
+  @@index([userId])
+  @@index([status])
+}

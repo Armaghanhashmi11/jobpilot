@@ -1,0 +1,12 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(npm install:*)",
+      "Bash(npx tsc:*)",
+      "Bash(npx prisma:*)",
+      "Bash(npx playwright:*)",
+      "Bash(echo \"exit:$?\")",
+      "Bash(xargs grep:*)"
+    ]
+  }
+}
